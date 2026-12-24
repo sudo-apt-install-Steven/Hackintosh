@@ -1,8 +1,51 @@
-# Hackintosh X99 + GTX 1660 SUPER — macOS 26 Tahoe (OpenCore 1.0.9 + NullMoth 3.2)
+# Hackintosh X99 + GTX 1660 SUPER — macOS 26.7.3 Tahoe (OpenCore 1.0.9 + NullMoth 3.2)
 
-Repositório completo, documentado e validado do **Hackintosh APEX** rodando **macOS 26 Tahoe** com aceleração gráfica real (**Metal, Vulkan 1.4, OpenGL 4.1 e VideoToolbox NVDEC/HEVC**) em placa **NVIDIA GeForce GTX 1660 SUPER (TU116)** sobre plataforma **SOYO SY-X99-D4V8 P4 + Intel Xeon E5-2650 v4**.
+Repositório completo, documentado e validado do **Hackintosh APEX** rodando **macOS Tahoe `26.7.3` (Build `25G342`, Darwin `25.6.0`, `x86_64`)** com aceleração gráfica real (**Metal, Vulkan 1.4, OpenGL 4.1 e VideoToolbox NVDEC/HEVC**) em placa **NVIDIA GeForce GTX 1660 SUPER (TU116)** sobre plataforma **SOYO SY-X99-D4V8 P4 + Intel Xeon E5-2650 v4**.
 
+> **Nota sobre arquivos pesados:** Imagens de Recovery do macOS (`com.apple.recovery.boot`) e instaladores binários do driver NullMoth (`1401-Mac-3.2.dmg` / `nullmoth-nvidia-3.2.tar.gz`) **não** são versionados neste repositório por tamanho e licença; todas as versões exatas, links oficiais e fixes estão documentados abaixo para reprodução completa.
+>
 > **Histórico legado:** A configuração anterior (**macOS Sonoma + RX 580 2048SP Duex com BIOS mod RX 470 ASUS**) foi preservada em [`legacy/EFI-Sonoma-RX580.rar`](legacy/EFI-Sonoma-RX580.rar).
+
+---
+
+## 0. Versões Exatas Utilizadas (Stack Validada)
+
+| Camada | Componente | Versão / Build Exata | Origem / Observação |
+|---|---|---|---|
+| **Sistema Operacional** | **macOS Tahoe** | **`26.7.3`** (Build `25G342`, Darwin `25.6.0`) | `RELEASE_X86_64` |
+| **Bootloader** | **OpenCore** | **`1.0.9`** (`OpenCanopy` + `HfsPlus` + `OpenRuntime` + `ResetNvramEntry`) | Incluído em [`EFI/`](EFI/) (`SMBIOS MacPro7,1` sanitizado) |
+| **Driver NVIDIA** | **NullMoth NVIDIA** | **`v3.2`** (`2026-12-04`, fw `620.70.06`, `gpuboost=1`) | Baixar em [`nullmoth/nvidia-macos-driver`](https://github.com/nullmoth/nvidia-macos-driver) (`1401-Mac-3.2.dmg` ou `nullmoth-nvidia-3.2.tar.gz`) |
+| **Vulkan Userland** | **Mesa NVK** | **`26.3.0-rc3`** (Vulkan `1.4.363`) | Instalado com NullMoth `v3.2` + [`configs/nullmoth_nvk_icd.json`](configs/nullmoth_nvk_icd.json) |
+| **Áudio HDMI** | **NMXAudio** | **`1.0.0`** | Incluído no pacote NullMoth `v3.2` |
+| **Wi-Fi Client** | **HeliPort** | **`1.5.0`** | Baixar em [`OpenIntelWireless/HeliPort`](https://github.com/OpenIntelWireless/HeliPort) (usado com `itlwm 2.3.0`) |
+| **EDID Override** | **VX-215X 150 MHz / 60 Hz** | `6318-1901.bin` (`256 B`) | Incluído em [`NVIDIA-FIX-EDID/`](NVIDIA-FIX-EDID/) |
+| **Segurança / SIP** | `csr-active-config` | `430a0000` (`0x0A43`) | `SecureBootModel=Disabled`, `Vault=Optional` (exigido pelo NullMoth/AMFIPass) |
+
+### Kexts Ativas na `EFI/OC/Kexts/` (Versões Exatas)
+
+- `Lilu.kext` (`1.7.3`)
+- `VirtualSMC.kext` (`1.3.9`) + `SMCProcessor.kext` (`1.3.9`) + `SMCSuperIO.kext` (`1.3.9` — Nuvoton NCT6779D)
+- `AMFIPass.kext` (`1.4.1`)
+- `WhateverGreen.kext` (`1.7.2` — usado com `gfxrst=4`)
+- `CpuTscSync.kext` (`1.1.3`)
+- `NVMeFix.kext` (`1.1.4`)
+- `RestrictEvents.kext` (`1.1.7`)
+- `RealtekRTL8111.kext` (`2.4.2`)
+- `itlwm.kext` (`2.3.0`)
+- `IntelBluetoothFirmware.kext` (`2.5.0`) + `BlueToolFixup.kext` (`2.7.3`) *(observação: `IntelBTPatcher` mantido desativado)*
+- `USBToolBox.kext` (`1.2.0`) + `UTBDefault.kext` (`1.0`)
+
+### Fixes Críticos Aplicados (`ACPI`, `Kernel` e `NVRAM`)
+
+1. **ACPI (`EFI/OC/ACPI/`):** `SSDT-EC.aml`, `SSDT-PLUG.aml`, `SSDT-USBX.aml` e **`SSDT-UNC.aml`** (fix de uncore para X99/Broadwell-EP).
+2. **ACPI Patch:** `SOYO X99-P4 V9.0 - RTC ports 0x72-0x73` (correção de RTC na DSDT OEM da X99-P4).
+3. **Kernel → Block:** `com.apple.iokit.IONDRVSupport` bloqueado para impedir que o `IONDRVFramebuffer` roube o índice 0 do `NVRMFB` (requisito do NullMoth).
+4. **Ferramenta de Recuperação (`EFI/OC/Tools/`):** `NullMothSafe.efi` configurada com duas entradas no OpenCanopy (`1401: Start once without NVIDIA driver` e `1401: Remove NVIDIA driver`).
+5. **EDID HDMI Fix (`NVIDIA-FIX-EDID/6318-1901.bin`):** limita o pixel clock de `250 MHz` → `150 MHz` e Vmax `100 Hz` → `60 Hz`, eliminando tela preta HDMI no NVKMS.
+6. **Boot-args completos em `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82`:**
+   ```text
+   -v debug=0x100 keepsyms=1 npci=0x3000 -ibtcompatbeta revpatch=sbvmm amfi_get_out_of_my_way=0x1 amfi=0x80 ipc_control_port_options=0 gfxrst=4 nvfbhz=60 nvfb=1 nvaccel=1 nvfbheads=4 -nvkmsnosmooth nvrmsettle=10000
+   ```
 
 ---
 
